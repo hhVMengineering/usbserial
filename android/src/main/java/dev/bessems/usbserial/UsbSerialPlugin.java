@@ -200,7 +200,19 @@ public class UsbSerialPlugin implements FlutterPlugin, MethodCallHandler, EventC
             }
 
             UsbSerialDevice serialDeviceDevice;
-            if ( type.equals("") ) {
+        /*    if ( type.equals("") ) {
+                serialDeviceDevice = UsbSerialDevice.createUsbSerialDevice(device, connection, iface);
+            } else {
+                serialDeviceDevice = UsbSerialDevice.createUsbSerialDevice(type, device, connection, iface);
+            }*/
+
+            // Manually check for your specific chip's PID
+            if (device.getVendorId() == 0x0403 && device.getProductId() == 0x6044) {
+                Log.d(TAG, "Forcing FTDI driver for PID 0x6044");
+                // This forces the library to use the FTDI driver class directly
+                serialDeviceDevice = UsbSerialDevice.createUsbSerialDevice("ftdi", device, connection, iface);
+            }
+            else if ( type.equals("") ) {
                 serialDeviceDevice = UsbSerialDevice.createUsbSerialDevice(device, connection, iface);
             } else {
                 serialDeviceDevice = UsbSerialDevice.createUsbSerialDevice(type, device, connection, iface);

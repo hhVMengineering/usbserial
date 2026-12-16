@@ -193,6 +193,23 @@ class UsbPort extends AsyncDataSinkSource {
     return await _channel.invokeMethod("setFlowControl", {"flowControl": flowControl});
   }
 
+  /// Configures the USB-UART bulk IN latency timer in milliseconds (1..255)
+  /// when supported by the underlying chip (e.g. FTDI default 16 ms -> 1 ms).
+  /// Gracefully returns `false` if unsupported by the bridge chip or platform.
+  Future<bool> setLatencyTimer(int latencyMs) async {
+    try {
+      final bool? applied = await _channel.invokeMethod<bool>(
+        "setLatencyTimer",
+        {"latencyMs": latencyMs},
+      );
+      return applied ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   /// return string name of databits
   String dataBitToString() {
     switch (this._dataBits) {

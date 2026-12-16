@@ -8,6 +8,8 @@ import android.os.Looper;
 import com.felhr.usbserial.UsbSerialDevice;
 import com.felhr.usbserial.UsbSerialInterface;
 
+import java.lang.reflect.Method;
+
 import io.flutter.plugin.common.EventChannel;
 import io.flutter.plugin.common.MethodCall;
 import io.flutter.plugin.common.MethodChannel;
@@ -53,6 +55,47 @@ public class UsbSerialPortAdapter implements MethodCallHandler, EventChannel.Str
 
     private void setFlowControl( int flowControl ) {
         m_SerialDevice.setFlowControl(flowControl);
+    }
+
+    /**
+     * Configures the USB-UART bulk IN latency timer (ms) when supported by the
+     * underlying bridge chip (e.g. FTDI default 16 ms -> 1-2 ms). Gracefully
+     * returns false on non-FTDI chips without throwing.
+     */
+    private boolean setLatencyTimer(int latencyMs) {
+        if (m_SerialDevice == null) {
+            return false;
+        }
+        final int clampedMs = Math.max(1, Math.min(255, latencyMs));
+        try {
+            Method method = m_SerialDevice.getClass().getMethod("setLatencyTimer", int.class);
+            method.invoke(m_SerialDevice, clampedMs);
+            return true;
+        } catch (NoSuchMethodException ignored) {
+            // Fall through to direct FTDI SIO vendor control transfer when applicable.
+        } catch (Throwable t) {
+            Log.w(TAG, "Reflective setLatencyTimer failed: " + t.getMessage());
+        }
+
+        final String deviceClassName = m_SerialDevice.getClass().getSimpleName();
+        if (deviceClassName.contains("FTDI") && m_Connection != null) {
+            try {
+                // FTDI_SIO_SET_LATENCY_TIMER_REQUEST = 0x09, USB_TYPE_VENDOR | USB_DIR_OUT = 0x40
+                final int requestType = 0x40;
+                final int request = 0x09;
+                final int wIndex = Math.max(1, m_InterfaceId + 1);
+                int rc = m_Connection.controlTransfer(
+                        requestType, request, clampedMs, wIndex, null, 0, 250);
+                if (rc < 0) {
+                    rc = m_Connection.controlTransfer(
+                            requestType, request, clampedMs, 0, null, 0, 250);
+                }
+                return rc >= 0;
+            } catch (Throwable t) {
+                Log.w(TAG, "FTDI setLatencyTimer controlTransfer failed: " + t.getMessage());
+            }
+        }
+        return false;
     }
 
     private UsbSerialInterface.UsbReadCallback mCallback = new UsbSerialInterface.UsbReadCallback() {
@@ -133,6 +176,12 @@ public class UsbSerialPortAdapter implements MethodCallHandler, EventChannel.Str
                 boolean v = call.argument("value");
                 m_SerialDevice.setRTS(v);
                 result.success(null);
+                break;
+            }
+            case "setLatencyTimer": {
+                Integer latencyMs = call.argument("latencyMs");
+                int targetMs = (latencyMs != null) ? latencyMs : 1;
+                result.success(setLatencyTimer(targetMs));
                 break;
             }
 
